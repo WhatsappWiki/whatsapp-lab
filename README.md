@@ -1,6 +1,6 @@
 # WhatsApp Lab
 
-[在线 Demo](https://whatisaihelp.org/sites/whatsapp-lab-api/message-demo.html)
+[在线 Demo](https://whatisaihelp.org)
 
 WhatsApp Lab 是一个用于管理 WhatsApp 账号、会话和消息的工作区。除了浏览器界面，它还提供外部 WebSocket API，方便其他应用连接工作区、发送消息并接收实时事件。
 
