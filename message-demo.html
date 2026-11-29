@@ -167,7 +167,7 @@ details>summary{cursor:pointer;padding:12px 0;font-weight:650}
     <div class="inbox-head">
       <div class="row"><h2 id="inbox-heading" tabindex="-1">会话</h2><button id="new-chat" class="primary" type="button">新建聊天</button></div>
       <div class="account">
-        <label class="sr-only" for="account">发送账号</label>
+        <div class="row"><label for="account">发送账号</label><button id="registration-open" type="button">账号注册</button></div>
         <div class="row"><select id="account"></select><button id="account-refresh" type="button" aria-label="刷新账号列表">刷新</button></div>
         <div class="row"><small id="account-note" role="status"></small><button id="account-toggle" type="button">下线</button></div>
         <small id="account-refresh-status" class="status" role="status"></small>
@@ -199,7 +199,7 @@ details>summary{cursor:pointer;padding:12px 0;font-weight:650}
   <div class="dialog-head"><h2 id="connection-title">连接设置</h2><button type="button" data-close>关闭</button></div>
   <form id="login" class="dialog-body fields">
     <p class="muted">使用工作区账号连接 Lab。登录后可选择 WhatsApp 账号。</p>
-    <label>WebSocket 地址<input id="endpoint" type="url" autofocus value="wss://whatisaihelp.org/external/v1/ws" required></label>
+    <label>WebSocket 地址<input id="endpoint" type="url" autofocus value="wss://whatisaihelp.org/ws?profile=api" required></label>
     <label>工作区用户名<input id="username" autocomplete="username" required></label>
     <label>工作区密码<input id="password" type="password" autocomplete="current-password" required></label>
     <div class="inline"><button id="login-button" class="primary" type="submit">连接并登录</button><button id="resume" type="button" hidden>恢复连接</button><button id="disconnect" type="button" hidden>断开连接</button></div>
@@ -216,10 +216,27 @@ details>summary{cursor:pointer;padding:12px 0;font-weight:650}
     <p id="lookup-result" class="status" role="status"></p><p id="lookup-error" class="error" role="alert"></p>
   </form>
 </dialog>
+<dialog id="registration-dialog" aria-labelledby="registration-title">
+  <div class="dialog-head"><h2 id="registration-title">账号注册</h2><button type="button" data-close>关闭</button></div>
+  <form id="registration-form" class="dialog-body fields">
+    <div id="registration-phone-fields" class="fields">
+      <label>国家码<input id="registration-country" type="tel" inputmode="numeric" placeholder="例如 1" pattern="[+]?[1-9][0-9]{0,2}" maxlength="4" required autofocus></label>
+      <label>手机号码<input id="registration-national" type="tel" inputmode="numeric" placeholder="不含国家码" pattern="[0-9]{4,14}" maxlength="14" required></label>
+      <label>国家或地区代码（可选）<input id="registration-region" type="text" placeholder="例如 US" pattern="[A-Za-z]{2}" maxlength="2"></label>
+    </div>
+    <p id="registration-number" class="muted" hidden></p>
+    <label id="registration-method-field" hidden>验证码渠道<select id="registration-method"></select></label>
+    <label id="registration-code-field" hidden>验证码<input id="registration-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+    <p id="registration-status" class="status" role="status"></p>
+    <p id="registration-error" class="error" role="alert"></p>
+    <div class="inline"><button id="registration-submit" class="primary" type="submit">检查号码</button><button id="registration-change" type="button" hidden>更换号码</button></div>
+  </form>
+</dialog>
 <dialog id="profile-dialog" aria-labelledby="profile-title">
   <div class="dialog-head"><h2 id="profile-title">资料与动态</h2><button type="button" data-close>关闭</button></div>
   <form id="profile-form" class="dialog-body fields">
     <p id="profile-account" class="muted"></p>
+    <label>设备记录 UUID（可选）<input id="profile-device" placeholder="留空使用默认在线设备" autocomplete="off"></label>
     <label>操作<select id="profile-op" autofocus><option value="profile.set_name">修改显示名称</option><option value="profile.set_picture">上传头像</option><option value="status.publish">发布动态</option></select></label>
     <label id="profile-name-field">显示名称<input id="profile-name" maxlength="255"></label>
     <div id="status-fields" class="fields" hidden>
@@ -241,6 +258,7 @@ details>summary{cursor:pointer;padding:12px 0;font-weight:650}
     <p id="debug-status" class="status" role="status"></p><p id="debug-error" class="error" role="alert"></p>
     <div id="frames" tabindex="0" autofocus aria-label="请求、响应与事件"><p id="frames-empty" class="muted">请求、响应和事件将在这里显示。</p></div>
     <details><summary>手动调用 WebSocket API</summary>
+      <p class="muted">连接本地注册模拟器时，可使用任意有效国际号码测试注册。</p>
       <form id="api" class="fields"><label>操作<select id="api-op"></select></label><label>JSON 参数<textarea id="api-data" rows="5" spellcheck="false"></textarea></label><div><button type="submit">执行请求</button></div><p id="api-status" class="status" role="status"></p><p id="api-error" class="error" role="alert"></p></form>
     </details>
   </div>
@@ -257,8 +275,10 @@ function uuid() {
 function websocketUrl(value) {
   const url = new URL(value.trim());
   const secure = url.protocol === "wss:" || (url.protocol === "ws:" && loopback.has(url.hostname));
-  if (!secure || url.pathname !== externalPath || url.username || url.password || url.search || url.hash) {
-    throw new Error("请填写 wss://<host>/external/v1/ws。本机测试可使用 ws。");
+  const params = [...url.searchParams.entries()];
+  const validProfile = params.length === 0 || (params.length === 1 && params[0][0] === "profile" && params[0][1] === "api");
+  if (!secure || url.pathname !== externalPath || url.username || url.password || !validProfile || url.hash) {
+    throw new Error("请填写 wss://<host>/ws，可选 ?profile=api。本机测试可使用 ws。");
   }
   return url.href;
 }
@@ -395,7 +415,7 @@ function opaque(op, fields) {
 const $ = id => document.getElementById(id);
 const encoder = new TextEncoder();
 const sessionContext = "wa-lab/ws1/opaque-p256-scrypt/";
-const externalPath = "/external/v1/ws";
+const externalPath = "/ws";
 const loopback = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const profileLabels = {"profile.set_name":"保存名称","profile.set_picture":"上传头像","status.publish":"发布动态"};
 const accountLabels = {online:"在线",offline:"离线",connecting:"上线中",disconnecting:"下线中"};
@@ -433,6 +453,9 @@ function logFrame(direction, raw, frame = {}) {
   const list = $("frames");
   const row = el("div", null, "frame");
   const name = frame.op || frame.event || frame.type || "";
+  if (name === "lab.registrations.register" && Object.hasOwn(frame.data ?? {}, "code")) {
+    raw = JSON.stringify({...frame,data:{...frame.data,code:"［已隐藏］"}});
+  }
   row.append(el("div", direction + "  " + time(Date.now()) + (name ? "  " + name : ""), "frame-label"),
     el("pre", raw.replace(/("(?:resume_token|ke1|ke2|ke3|bytes_b64)"\s*:\s*)"(?:[^"\\]|\\.)*"/g, '$1"［已隐藏］"')));
   list.append(row);
@@ -543,6 +566,8 @@ function renderState() {
   if (moreAccounts) moreAccounts.disabled = loadingAccounts;
   $("account-toggle").textContent = state === "online" ? "下线" : "上线";
   $("account-toggle").disabled = !peer || connecting || !["online","offline"].includes(state) || busyAccounts.has(accountId);
+  $("registration-open").disabled = !peer || connecting;
+  renderRegistration();
   $("new-chat").disabled = !account() || connecting;
   $("profile-open").disabled = !account();
   $("login-button").disabled = connecting || Boolean(peer);
@@ -870,6 +895,8 @@ function receiveEvent(frame) {
       message.status = data.status;
       if (data.error && id === accountId) feedback("send","",data.error.code || data.error.message);
     }
+  } else if (event === "group.updated" && id === accountId) {
+    void refreshChats(["group"]);
   } else if (event === "message.read" || event === "message.updated") {
     const message = findMessage(id,data.message_id);
     if (message) Object.assign(message,data);
@@ -1020,6 +1047,7 @@ async function refreshChats(kinds = ["direct","group","contact"],more = false) {
   else refresh();
 }
 function switchAccount(id) {
+  if (id !== accountId) $("profile-device").value = "";
   if (current()) current().draft = $("body").value;
   accountId = id;
   $("sidebar-error").textContent = "";
@@ -1032,6 +1060,8 @@ function switchAccount(id) {
 }
 
 function clearWorkspace() {
+  registrationFlowId = "";
+  resetRegistration();
   accounts.clear(); accountData.clear(); tracks.clear(); pendingSends.clear(); seenEvents.clear(); revoked.clear(); busyAccounts.clear();
   accountId = selected = accountCursor = undefined;
   $("desk").dataset.view = "list";
@@ -1332,6 +1362,8 @@ $("profile-form").onsubmit = async event => {
   const client = peer, id = accountId, op = $("profile-op").value, kind = $("status-kind").value;
   const file = $("profile-file").files[0], format = profileFileFormat();
   const payload = {account_id:id};
+  const deviceId = $("profile-device").value.trim();
+  if (deviceId) payload.device_id = deviceId;
   profileBusy = true; feedback("profile","正在准备…"); updateProfile();
   try {
     if (op === "profile.set_name") {
@@ -1365,7 +1397,7 @@ $("profile-form").onsubmit = async event => {
     const text = op === "status.publish" ? "动态已确认发布。" : op === "profile.set_picture" ?
       (result.primary_confirmed ? "头像已更新。" : "头像已提交，等待同步确认。") :
       (result.primary_confirmed || result.legacy_confirmed ? "显示名称已更新。" : "名称已提交，等待同步确认。");
-    feedback("profile",text);
+    feedback("profile",text + (result.device_id ? " 使用设备：" + result.device_id : ""));
     $("profile-file").value = "";
   } catch (error) {
     if (client === peer || !peer) feedback("profile","",errorText(error));
@@ -1388,16 +1420,180 @@ $("ack").onclick = async () => {
     feedback("debug","已确认游标 " + result.acked_cursor + "。");
   } catch (error) { feedback("debug","",errorText(error)); }
 };
+const registrationTemplates = {
+  "lab.registrations.profiles":()=>({}),
+  "lab.registrations.create":()=>({country_code:"",national_number:""}),
+  "lab.registrations.view":flow_id=>({flow_id}),
+  "lab.registrations.exist":flow_id=>({flow_id,confirmed:true}),
+  "lab.registrations.code":flow_id=>({flow_id,method:"sms",confirmed:true}),
+  "lab.registrations.register":flow_id=>({flow_id,code:"",confirmed:true}),
+  "lab.registrations.finish":flow_id=>({flow_id}),
+  "lab.registrations.discard":flow_id=>({flow_id}),
+  "lab.registrations.account":()=>({account_id:accountId || ""}),
+  "lab.registrations.receipt":flow_id=>({flow_id,response_id:""}),
+  "lab.registration_catalog.search":()=>({kind:"devices",q:"",selectable:true}),
+  "lab.registration_catalog.operator_lookup":()=>({cc:"",national:"",region:""})
+};
+let registrationFlowId = "";
+let registrationFlow, registrationPending, registrationNeedsView = false;
+const registrationMethods = {sms:"短信",voice:"语音电话",wa_old:"已登录的 WhatsApp 账号"};
+const registrationActions = {
+  draft:["exist","检查号码"],
+  number_checked:["code","请求验证码"],
+  code_sent:["register","提交注册"],
+  receipt_saved:["finish","保存注册结果"],
+  completed:["done","完成"]
+};
+
+function registrationAction() {
+  if (registrationNeedsView) return ["view","查询进度"];
+  if (!registrationFlow) return ["exist","检查号码"];
+  return registrationActions[registrationFlow.status] || ["view","查询进度"];
+}
+
+function renderRegistration() {
+  const [action,label] = registrationAction();
+  const busy = Boolean(registrationPending), showPhone = !registrationFlow;
+  const select = $("registration-method");
+  // Keep the selected channel when rendering a connection or account state change.
+  const previous = select.value;
+  const methods = (registrationFlow?.verification_options ?? []).filter(option => option.available);
+  if (action === "code") {
+    select.replaceChildren(...methods.map(({method,wait_until}) => {
+      const name = registrationMethods[method] || method;
+      return new Option(wait_until * 1000 > Date.now() ? name + " · " + time(wait_until * 1000) + " 后可用" : name,method);
+    }));
+    if (methods.some(option => option.method === previous)) select.value = previous;
+    else select.value = (methods.find(option => (option.wait_until ?? 0) * 1000 <= Date.now()) ?? methods[0])?.method ?? "";
+  }
+  $("registration-phone-fields").hidden = !showPhone;
+  for (const input of $("registration-phone-fields").querySelectorAll("input")) input.disabled = busy || !showPhone;
+  $("registration-number").hidden = showPhone;
+  $("registration-number").textContent = registrationFlow?.target_phone_e164 || "";
+  $("registration-method-field").hidden = action !== "code" || !methods.length;
+  select.disabled = busy || action !== "code";
+  $("registration-code-field").hidden = action !== "register";
+  $("registration-code").disabled = busy || action !== "register";
+  $("registration-change").hidden = !registrationFlow || action === "done";
+  $("registration-change").disabled = busy;
+  $("registration-submit").textContent = busy ? "正在处理…" : label;
+  $("registration-submit").disabled = busy || action !== "done" && (!peer || connecting || action === "code" && !methods.length);
+}
+
+function resetRegistration() {
+  registrationFlow = registrationPending = undefined;
+  registrationNeedsView = false;
+  $("registration-form").reset();
+  $("registration-method").replaceChildren();
+  feedback("registration");
+  renderRegistration();
+}
+
+$("registration-open").onclick = () => {
+  if (registrationFlow?.status === "completed") resetRegistration();
+  renderRegistration();
+  $("registration-dialog").showModal();
+};
+$("registration-change").onclick = () => {
+  resetRegistration();
+  $("registration-country").focus();
+};
+$("registration-dialog").addEventListener("close",() => { $("registration-code").value = ""; });
+
+$("registration-form").onsubmit = async event => {
+  event.preventDefault();
+  const client = peer, [action] = registrationAction();
+  if (action === "done") return $("registration-dialog").close();
+  if (!client || connecting || registrationPending) return;
+
+  const country = $("registration-country").value.replace(/^\+/u,"");
+  const national = $("registration-national").value;
+  const region = $("registration-region").value.toUpperCase();
+  const method = $("registration-method").value;
+  const codeField = $("registration-code");
+  const code = codeField.value;
+  if (!registrationFlow && country.length + national.length > 15) {
+    return feedback("registration","","国家码和手机号码合计最多 15 位。");
+  }
+  if (action === "code") {
+    const option = registrationFlow.verification_options.find(item => item.method === method);
+    if (!option?.available || option.wait_until * 1000 > Date.now()) {
+      return feedback("registration","","请等待所选渠道可用，或选择其他渠道。");
+    }
+  }
+  codeField.value = "";
+  const attempt = registrationPending = {};
+  const request = (op,data) => client.request("lab.registrations." + op,data,uuid(),120000);
+  feedback("registration");
+  renderRegistration();
+  try {
+    if (!registrationFlow) {
+      const flow = await request("create",{country_code:country,national_number:national,...(region ? {region} : {})});
+      if (attempt !== registrationPending) return;
+      registrationFlow = flow;
+      registrationFlowId = flow.id;
+    }
+    if (action !== "exist" || registrationFlow.status === "draft") {
+      const data = {flow_id:registrationFlow.id};
+      if (["exist","code","register"].includes(action)) data.confirmed = true;
+      if (action === "code") data.method = method;
+      if (action === "register") data.code = code;
+      const flow = await request(action,data);
+      if (attempt !== registrationPending) return;
+      registrationFlow = flow;
+    }
+    registrationNeedsView = false;
+    const {status,account_id:id} = registrationFlow;
+    if (status === "completed") {
+      feedback("registration","账号注册成功。");
+      try {
+        const item = await client.request("account.get",{account_id:id});
+        if (attempt !== registrationPending || client !== peer) return;
+        accounts.set(id,item);
+        switchAccount(id);
+      } catch {
+        if (attempt === registrationPending) feedback("registration","账号注册成功。","请刷新账号列表以查看新账号。");
+      }
+    } else if (status === "number_checked") {
+      const available = registrationFlow.verification_options?.some(option => option.available);
+      feedback("registration", available ? "号码检查完成，请选择验证码渠道。" : "当前号码没有可用的验证码渠道。");
+    } else if (status === "code_sent") {
+      feedback("registration","验证码已发送，请输入六位验证码。");
+    } else if (status === "outcome_unknown" || status === "submitting") {
+      feedback("registration","结果尚未确认，请查询进度。");
+    }
+  } catch (error) {
+    if (attempt !== registrationPending) return;
+    registrationNeedsView = Boolean(registrationFlow);
+    feedback("registration","",error.code === "UNKNOWN_OP" ? "当前 Lab 未启用账号注册。" : error.details?.detail || errorText(error));
+  } finally {
+    if (attempt === registrationPending) {
+      registrationPending = undefined;
+      renderRegistration();
+      if ($("registration-dialog").open) {
+        const [next] = registrationAction();
+        if (next === "register") codeField.focus();
+        else if (next === "code" && !$("registration-method-field").hidden) $("registration-method").focus();
+        else $("registration-submit").focus();
+      }
+    }
+  }
+};
+
 const apiTemplates = {
-  "session.info":()=>({renew_resume:false}),
+  "session.info":()=>({}),
   "accounts.list":()=>({limit:20}),
   "account.get":()=>({}),
   "account.online":()=>({}),
   "account.offline":()=>({}),
   "operation.get":()=>({operation_id:current()?.messages.findLast(item=>item.operation_id)?.operation_id || ""}),
   "contacts.list":()=>({limit:20}),
-  "conversations.list":()=>({limit:20}),
+  "conversations.list":()=>({view:"workspace",limit:20}),
   "recipient.lookup":()=>({phone_e164:current()?.phone_e164 || ""}),
+  "message.send":()=>({phone_e164:current()?.phone_e164 || "",content:{kind:"text",text:""},confirm:false}),
+  "profile.set_name":()=>({name:account()?.display_name || ""}),
+  "profile.set_picture":()=>({media_id:""}),
+  "status.publish":()=>({content:{kind:"text",text:""},audience:{mode:"contacts",phones:[]}}),
   "message.get":()=>({message_id:current()?.messages.at(-1)?.message_id || ""}),
   "message.mark_read":()=>({message_id:current()?.messages.find(item=>item.unread)?.message_id || ""}),
   "media.get":()=>({media_id:current()?.messages.findLast(item=>item.content?.media_id)?.content.media_id || ""}),
@@ -1407,8 +1603,9 @@ const apiTemplates = {
 };
 function updateApi() {
   const op = $("api-op").value;
-  const data = apiTemplates[op]();
-  $("api-data").value = JSON.stringify(op.startsWith("session.") || op === "accounts.list" ? data : {account_id:accountId || "",...data},null,2);
+  const fields = registrationTemplates[op]?.(registrationFlowId) ?? apiTemplates[op]();
+  const scoped = !Object.hasOwn(registrationTemplates,op) && !op.startsWith("session.") && op !== "accounts.list";
+  $("api-data").value = JSON.stringify(scoped ? {account_id:accountId || "",...fields} : fields,null,2);
   feedback("api");
 }
 $("api-op").onchange = updateApi;
@@ -1421,8 +1618,14 @@ $("api").onsubmit = async event => {
     const data = JSON.parse($("api-data").value), op = $("api-op").value;
     if (!data || Array.isArray(data) || typeof data !== "object") throw new Error("请输入 JSON 对象。");
     feedback("api","等待响应…");
-    const result = await client.request(op,data);
+    const registration = Object.hasOwn(registrationTemplates,op);
+    if (op === "lab.registrations.register" && Object.hasOwn(data, "code")) {
+      $("api-data").value = JSON.stringify({...data,code:""},null,2);
+    }
+    const result = await client.request(op,data,uuid(),registration ? 120000 : 15000);
     if (client !== peer) return;
+    if (registration && typeof result?.id === "string") registrationFlowId = result.id;
+    if (op === "lab.registrations.discard" && data.flow_id === registrationFlowId) registrationFlowId = "";
     if (op === "session.info" && result.resume_token) session = result;
     feedback("api","已收到响应，请查看上方记录。");
   } catch (error) { feedback("api","",errorText(error)); }
@@ -1430,8 +1633,8 @@ $("api").onsubmit = async event => {
 };
 
 options("kind",messageKinds);
-options("api-op",Object.fromEntries(Object.keys(apiTemplates).map(op=>[op,op])));
-if (loopback.has(location.hostname)) $("endpoint").value = "ws://127.0.0.1:8780" + externalPath;
+options("api-op",Object.fromEntries(Object.keys({...apiTemplates,...registrationTemplates}).map(op=>[op,op])));
+if (loopback.has(location.hostname)) $("endpoint").value = "ws://127.0.0.1:8780" + externalPath + "?profile=api";
 renderContentFields();
 refresh();
 

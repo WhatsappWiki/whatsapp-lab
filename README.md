@@ -4,12 +4,13 @@
 
 WhatsApp Lab 是一个用于管理 WhatsApp 账号、会话和消息的工作区。除了浏览器界面，它还提供外部 WebSocket API，方便其他应用连接工作区、发送消息并接收实时事件。
 
-本仓库提供外部 API 的接入文档和客户端示例。使用示例需要一个可访问的 WhatsApp Lab 服务、工作区登录账号和可用的 WhatsApp 账号。
+本仓库提供外部 API 的接入文档和客户端示例。使用示例需要一个可访问的 WhatsApp Lab 服务和工作区登录账号。登录后可使用已有 WhatsApp 账号，也可通过支持注册的 Lab 服务创建账号。
 
 ## 功能
 
 - **账号与工作区**：管理多个 WhatsApp 账号，查看账号状态并控制上线、下线；工作区用户只能访问其有权使用的资源。
-- **资料与动态**支持设置头像、修改显示名称，以及发布具有指定可见范围的文字、图片和视频动态。
+- **WhatsApp 账号注册**：检查手机号码、请求验证码并提交注册。注册成功后可在工作区账号列表选用新账号。
+- **资料与动态**：支持设置头像、修改显示名称，以及发布具有指定可见范围的文字、图片和视频动态。
 - **聊天与消息**：查看联系人和群聊，向联系人、群聊或经过查询的号码发送消息，并接收来信、发送状态和已读事件。
 - **多种内容**：API 支持文本、媒体、位置、联系人、投票、日程和链接等内容。实际可发送的类型以账号能力及操作结果为准。
 - **媒体与事件**：通过 WebSocket 上传、下载媒体；连接中断后，可按账号游标补收保留期内的事件。
@@ -17,23 +18,24 @@ WhatsApp Lab 是一个用于管理 WhatsApp 账号、会话和消息的工作区
 
 ## 本地 HTML Demo
 
-将 [HTML Demo](message-demo.html) 下载到本地，用浏览器直接打开。页面内嵌 OPAQUE 模块，无需单独安装前端依赖。使用前请准备可访问的 Lab 服务、工作区登录账号和可用的 WhatsApp 账号。
+将 [HTML Demo](message-demo.html) 下载到本地，用浏览器直接打开。页面内嵌 OPAQUE 模块，无需单独安装前端依赖。使用前请准备可访问的 Lab 服务和工作区登录账号。
 
 1. 输入 Lab 外部 WebSocket 地址、工作区用户名和密码，连接并登录。
-2. 选择 WhatsApp 账号；如有需要，在页面中使账号上线。
+2. 选择已有 WhatsApp 账号，或按[注册步骤](#在-html-demo-中注册)添加新账号。需要收发消息时，选择该账号并点击「上线」。
 3. 选择联系人、单聊会话或群聊，也可以直接输入手机号，填写内容后发送。首次发送到手机号时，服务端会先同步。
-4. 展开「资料与动态」，对当前在线账号修改显示名称、上传头像，或选择可见范围后发布动态。
+4. 展开「资料与动态」，可选填设备记录 UUID，再对在线账号修改显示名称、上传头像，或选择可见范围后发布动态。
 5. 在页面查看本次连接收到的消息、操作结果以及 JSON 请求、响应和事件。
 
 Demo 提供下文列出的 17 种消息内容类型。选择「单聊」可列出会话并查看本次连接收到的事件。可以从列表选择已有单聊，也可以点「新建聊天」填写手机号。页面不提供完整的单聊历史。直接打开文件时会预填测试地址，可改为自己的服务地址；远程服务使用 `wss://`。
 
-## 外部 WebSocket API v1
+## 控制面 WebSocket API v1
 
-本 API 使用工作区账号登录。登录后可查询该用户管理的 WhatsApp 账号、控制上下线、编辑资料、发布动态、向单聊和群聊发送消息、上传和下载媒体、接收消息及状态通知，并标记来信已读。
+本 API 使用工作区账号登录。登录后可注册和查询 WhatsApp 账号、控制上下线、编辑资料、发布动态、向单聊和群聊发送消息、上传和下载媒体、接收消息及状态通知，并标记来信已读。
 
 - [连接与报文](#连接与报文)
 - [认证与会话](#认证与会话)
 - [账号与操作](#账号与操作)
+- [WhatsApp 账号注册](#whatsapp-账号注册)
 - [账号资料与动态](#账号资料与动态)
 - [查询收件目标](#查询收件目标)
 - [消息](#消息)
@@ -45,12 +47,12 @@ Demo 提供下文列出的 17 种消息内容类型。选择「单聊」可列�
 
 | 项目 | 约定 |
 | --- | --- |
-| 对外入口 | 测试环境为 `wss://whatisaihelp.org/external/v1/ws` |
+| 对外入口 | `wss://<host>/ws`，默认使用 `api` profile；也可明确指定 `/ws?profile=api`。本地 Lab 为 `ws://127.0.0.1:8780/ws?profile=api`。旧 `/external/v1/ws` 已移除；远端服务需已部署新版网关 |
 | 建连 | 标准 WebSocket Upgrade。无需 WebSocket 子协议、Cookie 或 HTTP 鉴权头。浏览器可能自动携带适用于目标地址的 Cookie，API 不以 Cookie 识别会话 |
 | 认证 | 连接建立后在同一 WebSocket 上完成 OPAQUE 登录，或用有效恢复凭据恢复会话 |
 | 文本报文 | UTF-8 JSON。每条客户端文本消息最多 100,000 字节 |
 | 二进制报文 | 用于媒体上传，每条消息的首 16 字节是上传标识 |
-| 版本 | 路径中的 `v1` 标识协议版本。省略请求中的 `v`，服务端按 v1 处理 |
+| 版本 | 请求可带 `"v":1`；省略时服务端按 v1 处理 |
 | 时间 | 响应和事件的时间字段为 UTC RFC 3339 字符串。日程消息的 `start_time`、`end_time` 使用 Unix 秒整数 |
 | 业务标识 | `account_id`、`contact_id`、`conversation_id`、`message_id`、`operation_id`、`media_id` 等均使用服务端返回的字符串 |
 
@@ -79,6 +81,8 @@ Demo 提供下文列出的 17 种消息内容类型。选择「单聊」可列�
 ### 请求去重
 
 `account.online`、`account.offline`、`message.send`、`message.mark_read` 在同一登录用户内以请求 `id` 去重，记录保留 7 天。相同的 `op`、`id` 和参数返回首次保存的响应，同一 `id` 配上不同的操作或参数返回 `IDEMPOTENCY_CONFLICT`。消息的最新结果通过 `operation.get` 或相应事件取得。每次有意发送一条新消息时使用新 UUID。
+
+Lab 网页使用同一入口的 `workspace` profile，要求同源 Origin。两个 profile 共用已登录的业务命令，包括 `lab.*`。工作区用户自助注册（`lab.session.signup*`）仍由网页入口提供。恢复凭据绑定 profile，不能跨 profile 使用。
 
 ## 认证与会话
 
@@ -159,7 +163,7 @@ Demo 提供下文列出的 17 种消息内容类型。选择「单聊」可列�
 
 ### `account.online`、`account.offline`
 
-两个操作都只接收必填的 `account_id: string`。服务端选择相应的设备连接。需要异步切换时返回 `state:"accepted"`。已经达到目标状态时，`account.online` 可直接返回 `state:"online"`，`account.offline` 可直接返回 `state:"offline"`。
+两个操作都需要 `account_id: string`，可选 `device_id: string` 指定设备。需要异步切换时返回 `state:"accepted"`。已经达到目标状态时，`account.online` 可直接返回 `state:"online"`，`account.offline` 可直接返回 `state:"offline"`。
 
 ```jsonl
 {"type":"request","id":"10000000-0000-4000-8000-000000000004","op":"account.online","data":{"account_id":"650000000000000000000001"}}
@@ -173,9 +177,85 @@ Demo 提供下文列出的 17 种消息内容类型。选择「单聊」可列�
 - 请求 `data` 为 `{"account_id":"650000000000000000000001","operation_id":"650000000000000000000010"}`。字段均为必填字符串。
 - 成功响应 `data` 为 `{"operation_id":"650000000000000000000010","op":"account.online","state":"succeeded"}`。`op` 为提交操作的名称，`state` 为 `accepted`、`running`、`succeeded` 或 `failed`。发送操作额外返回 `message_id: string`。失败时可返回 `error: object`。
 
+## Web Lab 与外部客户端的共用命令
+
+两个 profile 使用相同的扁平 `data`。成功响应直接在 `response.data` 返回业务对象。扩展能力通过命令的可选字段表达。
+
+| `op` | 可选字段及响应 |
+| --- | --- |
+| `accounts.list` | `view` 可选 `chat` 或 `control`，在账号项中增加工作区字段。列表统一返回 `items` 和 `next_cursor` |
+| `contacts.list` | 可传 `query` 搜索，或传 `include_unsaved:true` 包含与搜索词匹配的已验证陌生号码。扩展字段仍放在 `items` 的联系人项中 |
+| `conversations.list` | `view:"workspace"` 增加会话详情与 `snapshot_cursor`，`include_chat` 可指定首屏选中的会话 ID，`address` 可按会话地址精确查找。支持 `kind`、`limit` 和 `cursor` 分页筛选 |
+| `account.online`、`account.offline` | `device_id` 可指定设备。直接返回 `operation_id` 和 `state`，按需通过 `operation.get` 等待完成 |
+| `recipient.lookup`、`message.mark_read` | `device_id` 可指定设备。号码查询可传 `for_call:true`，当前账号自己的号码会返回 `registered:false` |
+| `message.send` | 可选 `device_id`、`client_message_id`、`confirm`。已知会话可用 `target` 地址，和 `phone_e164`、`group_id` 三选一。返回 `operation_id`、`message_id`、`state` |
+| `profile.set_name`、`profile.set_picture` | `device_id` 可指定设备，响应返回实际使用的设备 ID |
+| `status.publish` | 可选 `device_id`、`publication_id`。文字可传 `appearance`。媒体使用 `content.media_id` |
+| `media.get`、`media.read` | 持久媒体使用账号 ID 和媒体 ID。读取短期连接内文件块时省略 `account_id`，两种读取均返回 `index`、`bytes_b64` 和末块标志 `done` |
+
+例如，指定设备发送已知会话的文本时，`data` 是：
+
+```json
+{
+  "account_id": "650000000000000000000001",
+  "device_id": "10000000-0000-4000-8000-000000000010",
+  "target": "12025550100@s.whatsapp.net",
+  "content": {"kind": "text", "text": "你好"},
+  "confirm": true
+}
+```
+
+`confirm:true` 会短暂等待确认，可能返回 `confirmed`、`failed` 或 `accepted`。需要进一步确认时查询 `operation.get` 或处理消息事件。扩展发送通过可选的 `format` 选择解析方式，格式所需字段放在 `content`，例如 `format:"attachment"` 使用 `content.kind`、`content.media_id` 和可选 `caption`。引用回复可传 `reply_to` 或 `source_message_id`，图片组合仍返回组内图片标识。浏览器页面在本地将业务响应适配给已有控件。
+
+## WhatsApp 账号注册
+
+已有工作区用户登录后即可开始注册。Web Lab 的入口是「账号管理 → 账号注册」。HTML Demo 使用 `api` profile，Web Lab 使用 `workspace` profile，两者共用以下命令。部署未启用注册时，相应操作可能返回 `UNKNOWN_OP`。
+
+### 在 HTML Demo 中注册
+
+1. 在「连接设置」登录。使用本地注册模拟器时，WebSocket 地址填 `ws://127.0.0.1:8780/ws?profile=api`。本地模拟器接受任意符合国际号码格式的号码，无需使用指定号段。
+2. 在账号选择区点击「账号注册」。分别填写国家码和一个尚未注册的手机号码。需要区分共用国家码的地区时，可填写两位地区代码，例如国家码 `1`、手机号码 `2065550123`、地区代码 `US`。点击「检查号码」。
+3. 号码检查完成后，选择可用的验证码渠道，点击「请求验证码」。
+4. 输入收到的六位验证码，点击「提交注册」。本地注册模拟器使用固定测试码 `666666`。
+5. 页面显示「账号注册成功」后，点击「完成」。新账号会自动选中，需要收发消息时点击「上线」。
+
+请求中断后，先在「连接设置」恢复连接，再回到「账号注册」查询进度。接入方可继续在「JSON 调试」查看 WebSocket 请求和响应。
+
+### 注册命令
+
+参数直接放在请求的 `data` 中，业务结果直接放在 `response.data` 中。`country_code` 和 `national_number` 分开传入，均为数字字符串。`confirmed` 使用 JSON 布尔值 `true`。
+
+| `op` | 请求 `data` | 成功响应 `data` |
+| --- | --- | --- |
+| `lab.registrations.profiles` | `{}` | 注册材料及默认配置 |
+| `lab.registrations.create` | 必填 `country_code`、`national_number`（数字字符串）。可选 `region`（两位大写地区代码）、`transport`（`wifi` 或 `cellular`）、`material_key`、`catalog` | 注册流程，`id` 为流程标识 |
+| `lab.registrations.exist` | `flow_id`、`confirmed:true` | 注册流程及可用验证码渠道 |
+| `lab.registrations.code` | `flow_id`、`confirmed:true`、可选 `method`（默认 `sms`） | 更新后的注册流程 |
+| `lab.registrations.register` | `flow_id`、`code`（六位数字字符串）、`confirmed:true` | 更新后的注册流程 |
+| `lab.registrations.view` | `flow_id` | 当前注册流程 |
+| `lab.registrations.finish` | `flow_id` | 保存已有的有效回执并返回流程 |
+| `lab.registrations.discard` | `flow_id` | `{"discarded":true}`，适用于 `draft` 和 `number_checked` |
+| `lab.registrations.account` | `account_id` | 对应注册流程；没有记录时返回 `null` |
+| `lab.registrations.receipt` | `flow_id`、`response_id` | 回执的 `headers`、`body`、`encoding` |
+| `lab.registration_catalog.search` | `kind`（`devices`、`operators` 或 `ios_devices`），可选 `q`、`selectable`（布尔值） | 目录查询结果 |
+| `lab.registration_catalog.operator_lookup` | `cc`、`national`（数字字符串）、`region`（两位大写地区代码） | 号码地区与运营商候选项 |
+
+以下是本地模拟器的四条请求示例。使用默认注册配置时可省略 `material_key` 和 `catalog`。每一行的请求 `id` 由客户端单独生成。把示例中的 `flow_id` 替换成创建响应的 `data.id`。
+
+```jsonl
+{"type":"request","id":"10000000-0000-4000-8000-000000000031","op":"lab.registrations.create","data":{"country_code":"1","national_number":"2065550123","region":"US"}}
+{"type":"request","id":"10000000-0000-4000-8000-000000000032","op":"lab.registrations.exist","data":{"flow_id":"20000000-0000-4000-8000-000000000001","confirmed":true}}
+{"type":"request","id":"10000000-0000-4000-8000-000000000033","op":"lab.registrations.code","data":{"flow_id":"20000000-0000-4000-8000-000000000001","method":"sms","confirmed":true}}
+{"type":"request","id":"10000000-0000-4000-8000-000000000034","op":"lab.registrations.register","data":{"flow_id":"20000000-0000-4000-8000-000000000001","code":"666666","confirmed":true}}
+```
+
+逐条等待响应，根据 `data.status` 决定是否进入下一步。号码检查后，从 `verification_options` 选择可用且冷却结束的渠道。提交后收到 `completed` 时，可用 `account_id` 在 `accounts.list` 或 `account.get` 中查询该账号。
+
+断线或超时后，先用原 `flow_id` 调用 `lab.registrations.view`。若状态为 `receipt_saved`，可调用 `lab.registrations.finish` 完成入库。若为 `outcome_unknown`，先核对流程状态和已有回执，再决定是否继续。
+
 ## 账号资料与动态
 
-以下操作都需要已认证的连接。请求中的 `account_id` 来自 `accounts.list`。服务端使用该账号当前在线的设备，离线时返回 `ACCOUNT_OFFLINE`。有些设备缺少所需能力，会返回 `NOT_SUPPORTED`。
+以下操作都需要已认证的连接。请求中的 `account_id` 来自 `accounts.list`。可选 `device_id` 指定该账号的设备记录 UUID；省略时选择 WhatsApp 设备号最小的在线设备，与上线顺序无关。指定设备不可用或无在线设备时返回 `ACCOUNT_OFFLINE`，缺少能力时返回 `NOT_SUPPORTED`。成功响应包含实际使用的 `device_id`。
 
 ### `profile.set_picture`
 
@@ -183,7 +263,7 @@ Demo 提供下文列出的 17 种消息内容类型。选择「单聊」可列�
 
 ```jsonl
 {"type":"request","id":"10000000-0000-4000-8000-000000000021","op":"profile.set_picture","data":{"account_id":"650000000000000000000001","media_id":"650000000000000000000020"}}
-{"type":"response","id":"10000000-0000-4000-8000-000000000021","ok":true,"data":{"picture_id":"1730000000","primary_confirmed":true}}
+{"type":"response","id":"10000000-0000-4000-8000-000000000021","ok":true,"data":{"device_id":"10000000-0000-4000-8000-000000000010","picture_id":"1730000000","primary_confirmed":true}}
 ```
 
 `picture_id` 为字符串或 `null`，取决于上游是否返回头像标识。`primary_confirmed` 表示主资料更新是否获得确认。
@@ -194,7 +274,7 @@ Demo 提供下文列出的 17 种消息内容类型。选择「单聊」可列�
 
 ```jsonl
 {"type":"request","id":"10000000-0000-4000-8000-000000000022","op":"profile.set_name","data":{"account_id":"650000000000000000000001","name":"示例名称"}}
-{"type":"response","id":"10000000-0000-4000-8000-000000000022","ok":true,"data":{"name":"示例名称","primary_confirmed":true,"legacy_confirmed":false,"source":"server"}}
+{"type":"response","id":"10000000-0000-4000-8000-000000000022","ok":true,"data":{"device_id":"10000000-0000-4000-8000-000000000010","name":"示例名称","primary_confirmed":true,"legacy_confirmed":false,"source":"server"}}
 ```
 
 响应中的 `primary_confirmed` 和 `legacy_confirmed` 表示两条资料同步路径的确认情况，`source` 说明名称的确认来源。
@@ -221,7 +301,7 @@ Demo 提供下文列出的 17 种消息内容类型。选择「单聊」可列�
 
 ```jsonl
 {"type":"request","id":"10000000-0000-4000-8000-000000000023","op":"status.publish","data":{"account_id":"650000000000000000000001","content":{"kind":"text","text":"新的动态"},"audience":{"mode":"allowlist","phones":["+12025550100"]}}}
-{"type":"response","id":"10000000-0000-4000-8000-000000000023","ok":true,"data":{"status_id":"10000000-0000-4000-8000-000000000023","kind":"text","state":"confirmed","published_at":"2026-11-26T04:00:00.000Z","expires_at":"2026-11-27T04:00:00.000Z"}}
+{"type":"response","id":"10000000-0000-4000-8000-000000000023","ok":true,"data":{"device_id":"10000000-0000-4000-8000-000000000010","status_id":"10000000-0000-4000-8000-000000000023","kind":"text","state":"confirmed","published_at":"2026-11-26T04:00:00.000Z","expires_at":"2026-11-27T04:00:00.000Z"}}
 ```
 
 `state: "confirmed"` 表示发布已获得服务端确认。动态标识取自请求 `id`。在同一设备上用相同 `id` 和参数重试，服务端复用已保存的发布记录。连接中断或超时时结果可能未知，先核对发布结果再决定是否重试。切换设备后请先核对结果。
@@ -284,6 +364,19 @@ Demo 提供下文列出的 17 种消息内容类型。选择「单聊」可列�
 
 启用 `typing` 只需发送一次 `message.send`。服务端先准备消息，然后尝试发出输入或录音状态，等待随机间隔（通常 3–5 秒），再发送内容并结束该状态。外部 WebSocket 只收到消息本身的状态。网页仍可按自己的输入框交互单独处理输入状态。
 
+自动输入状态的执行顺序如下。开启或关闭 `typing` 都使用同一组 `message.status` 事件，输入状态本身失败只记入服务端日志，消息结果仍按实际发送证据更新。
+
+| 顺序 | 调用方 | 服务端与 WhatsApp |
+| --- | --- | --- |
+| 1 | 发送 `message.send`，收到 `accepted` | 持久化请求、操作、消息标识和稳定的上游消息 ID，按账号与会话排队 |
+| 2 | 收到 `message.status`，状态 `queued` | 准备收件设备、加密材料与附件 |
+| 3 | — | 取得本次输入状态占用，上游进入 `composing`（群聊为群输入状态），随机等待 3–5 秒，本地模拟器会缩短等待 |
+| 4 | — | 复核权限与连接，写入上游消息 |
+| 5 | — | 释放本次占用。它是该连接最后一项占用时发送 `paused`，失败、取消或超时也尽力释放 |
+| 6 | 按回执收到后续 `message.status` | 按上游 ACK 与回执更新状态 |
+
+网页标签页的输入状态（`lab.realtime.chatstate`）与自动发信任务分别持有可过期的占用，按账号、会话和设备连接协调，网页继续编辑不会阻塞同一会话的发信。等待期间不持有账号级锁。
+
 下面的示例直接用手机号发送文字。省略 `typing` 时，服务端默认启用输入提示。
 
 ```json
@@ -317,6 +410,17 @@ Demo 提供下文列出的 17 种消息内容类型。选择「单聊」可列�
 普通附件的 `caption` 最多 8,192 UTF-8 字节。音频、语音和贴纸请省略 `caption`。链接按钮去除首尾空白后的 `text` 为 1–4,096 个字符，`title` 最多 256 个字符，`label` 为 1–80 个字符。图文链接的 `title`、`description` 分别最多 1,024 和 4,096 UTF-8 字节，正文与网址合计最多 8,192 字节。主图和网站图标分别上传，内联图最多 16 KiB，主图与图标的加密后大小加内联图合计最多 2 MiB。网址使用完整的 `http://` 或 `https://` 地址。
 
 发送群聊链接按钮时，将上面的 `link_button` 对象放入群聊示例的 `data.content`，如果带头图，先上传头图再填写 `image_media_id`。发送群聊图文链接时，先上传主图和图标，将返回的两个 `media_id` 填入 `link_preview`，再发一次 `message.send`。单聊和群聊共用相同的卡片字段。
+
+### 群聊发送限制
+
+群聊发送校验成员资格与发言权限，实际可用类型还取决于发送设备与群地址模式（LID 群或手机号群）。
+
+| 功能 | 当前限制 |
+| --- | --- |
+| 一次性媒体 | 只接受主设备发往单聊的一次性图片、视频或语音 |
+| 两图相册、双版本高清图片 | 只接受单聊 |
+| 渐进式图片、URL 语音、动态贴纸 | 只在单聊开放；群聊可用普通图片、录音和贴纸 |
+| 转发到群 | 附件转发只接受普通照片和视频，且要求 LID 群；链接预览、位置和名片不能转发到群（新建链接预览可直接群发） |
 
 ### `message.get`
 
@@ -404,7 +508,7 @@ Lab 网页查看消息和外部调用共用同一个已读状态。首次从未�
 
 ### `media.read`
 
-请求 `data` 包含必填 `account_id: string`、`media_id: string`、`index: integer`。`index` 取 `0` 到 `chunks - 1`。成功响应包含 `index: integer` 和 `bytes_b64: string`，例如 `{"index":0,"bytes_b64":"YWJj"}`。把 `bytes_b64` 按标准 Base64 解码，按索引拼接，并核对 `media.get` 返回的 `size` 和 `sha256`。
+请求 `data` 包含必填 `account_id: string`、`media_id: string`、`index: integer`。`index` 取 `0` 到 `chunks - 1`。成功响应包含 `index: integer` 、`bytes_b64: string` 和末块标志 `done: boolean`，例如 `{"index":0,"bytes_b64":"YWJj","done":true}`。把 `bytes_b64` 按标准 Base64 解码，按索引拼接，并核对 `media.get` 返回的 `size` 和 `sha256`。
 
 ### 上传并发送文件示例
 
@@ -445,6 +549,7 @@ Lab 网页查看消息和外部调用共用同一个已读状态。首次从未�
 | `message.received` | `message_id: string`、`conversation_id: string`、`direction: string`、`sender: object`、`content: object`、`received_at: string`、`unread: boolean` | 收到的消息。关联设备同步过来的本人消息使用 `direction:"outbound"`，事件仍携带 `received_at`、`sender` 和 `unread:false`。`sender` 格式与 `message.get` 的入站响应一致 |
 | `message.updated` | `message_id: string`、`conversation_id: string`，可选 `content: object` | 消息内容或状态更新。普通附件下载并通过完整性校验后，此事件补充 `content.media_id` |
 | `message.read` | `message_id: string`、`conversation_id: string`、`unread:false`、`read_at: string` | 来信首次标记已读 |
+| `group.updated` | `conversation_id: string` | 群权限通知后重新读取群资料；客户端应刷新群会话 |
 
 | `message.status` 中的 `status` | 含义 |
 | --- | --- |
@@ -455,7 +560,7 @@ Lab 网页查看消息和外部调用共用同一个已读状态。首次从未�
 | `played` | 收到播放回执，适用于支持回执的消息 |
 | `failed` | 发送失败或确认超时，查看 `data.error.code` |
 
-后续回执取决于消息类型、对方设备和 WhatsApp 的回执规则。群聊状态汇总为消息级别事件，数据中没有逐成员清单。外部调用遇到失败或确认超时时应上报结果，继续处理后续事件，避免自动补发。`SEND_UNCONFIRMED` 表示发送结果尚未确认，稍后仍可能出现有效回执。
+后续回执取决于消息类型、对方设备和 WhatsApp 的回执规则。群聊状态汇总为消息级别事件，以首个有效目标成员的回执推进状态，本人其他设备的回声不计入；数据中没有逐成员清单。外部调用遇到失败或确认超时时应上报结果，继续处理后续事件，避免自动补发。`SEND_UNCONFIRMED` 表示发送结果尚未确认，稍后仍可能出现有效回执。
 
 ### 查询与事件中的消息内容
 
