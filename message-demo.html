@@ -118,6 +118,9 @@ dialog::backdrop{background:#191d19a3}
 .dialog-head{padding:15px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:1}
 .dialog-body{padding:17px 20px 21px;display:grid;gap:13px}
 .dialog-body>*{min-width:0}
+.import-rows{display:grid;gap:8px;overflow-wrap:anywhere}
+.import-row{display:grid;gap:6px;border-block-start:1px solid var(--line);padding-top:8px}
+.account-actions{margin-inline-start:auto;justify-content:flex-end}
 #debug-dialog{width:min(760px,calc(100% - 24px))}
 #frames{max-height:38dvh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px}
 .frame{border-bottom:1px solid var(--line);padding:7px 3px}
@@ -167,7 +170,7 @@ details>summary{cursor:pointer;padding:12px 0;font-weight:650}
     <div class="inbox-head">
       <div class="row"><h2 id="inbox-heading" tabindex="-1">会话</h2><button id="new-chat" class="primary" type="button">新建聊天</button></div>
       <div class="account">
-        <div class="row"><label for="account">发送账号</label><button id="registration-open" type="button">账号注册</button></div>
+        <div class="row"><label for="account">发送账号</label><div class="inline account-actions"><button id="registration-open" type="button">账号注册</button><button id="import-open" type="button">导入账号</button></div></div>
         <div class="row"><select id="account"></select><button id="account-refresh" type="button" aria-label="刷新账号列表">刷新</button></div>
         <div class="row"><small id="account-note" role="status"></small><button id="account-toggle" type="button">下线</button></div>
         <small id="account-refresh-status" class="status" role="status"></small>
@@ -230,6 +233,22 @@ details>summary{cursor:pointer;padding:12px 0;font-weight:650}
     <p id="registration-status" class="status" role="status"></p>
     <p id="registration-error" class="error" role="alert"></p>
     <div class="inline"><button id="registration-submit" class="primary" type="submit">检查号码</button><button id="registration-change" type="button" hidden>更换号码</button></div>
+  </form>
+</dialog>
+<dialog id="import-dialog" aria-labelledby="import-title">
+  <div class="dialog-head"><h2 id="import-title">导入账号</h2><button type="button" data-close>关闭</button></div>
+  <form id="import-form" class="dialog-body fields">
+    <div id="import-editor" class="fields">
+      <label>导入格式<select id="import-format" autofocus><option value="5">五段号</option><option value="6" selected>六段号</option><option value="ios">iOS JSONL</option></select></label>
+      <label>账号类型<select id="import-kind"><option>个人号</option><option>商业号</option></select></label>
+      <label>账号数据<textarea id="import-content" rows="6" spellcheck="false" autocomplete="off" aria-describedby="import-hint" required></textarea></label>
+      <p id="import-hint" class="muted"></p>
+      <label>从文件读取<input id="import-file" type="file"></label>
+    </div>
+    <div id="import-rows" class="import-rows" hidden></div>
+    <p id="import-status" class="status" role="status"></p>
+    <p id="import-error" class="error" role="alert"></p>
+    <div class="inline"><button id="import-submit" class="primary" type="submit">检查导入数据</button><button id="import-back" type="button" hidden>返回修改</button></div>
   </form>
 </dialog>
 <dialog id="profile-dialog" aria-labelledby="profile-title">
@@ -456,6 +475,9 @@ function logFrame(direction, raw, frame = {}) {
   if (name === "lab.registrations.register" && Object.hasOwn(frame.data ?? {}, "code")) {
     raw = JSON.stringify({...frame,data:{...frame.data,code:"［已隐藏］"}});
   }
+  if (name === "lab.imports.preview") {
+    raw = JSON.stringify({...frame,data:{input:{...frame.data.input,content:"［已隐藏］"}}});
+  }
   row.append(el("div", direction + "  " + time(Date.now()) + (name ? "  " + name : ""), "frame-label"),
     el("pre", raw.replace(/("(?:resume_token|ke1|ke2|ke3|bytes_b64)"\s*:\s*)"(?:[^"\\]|\\.)*"/g, '$1"［已隐藏］"')));
   list.append(row);
@@ -568,6 +590,8 @@ function renderState() {
   $("account-toggle").disabled = !peer || connecting || !["online","offline"].includes(state) || busyAccounts.has(accountId);
   $("registration-open").disabled = !peer || connecting;
   renderRegistration();
+  $("import-open").disabled = !peer || connecting;
+  renderImport();
   $("new-chat").disabled = !account() || connecting;
   $("profile-open").disabled = !account();
   $("login-button").disabled = connecting || Boolean(peer);
@@ -1062,6 +1086,7 @@ function switchAccount(id) {
 function clearWorkspace() {
   registrationFlowId = "";
   resetRegistration();
+  resetImport();
   accounts.clear(); accountData.clear(); tracks.clear(); pendingSends.clear(); seenEvents.clear(); revoked.clear(); busyAccounts.clear();
   accountId = selected = accountCursor = undefined;
   $("desk").dataset.view = "list";
@@ -1576,6 +1601,155 @@ $("registration-form").onsubmit = async event => {
         else if (next === "code" && !$("registration-method-field").hidden) $("registration-method").focus();
         else $("registration-submit").focus();
       }
+    }
+  }
+};
+
+let importPreview, importResult, importPending, importConfirmation;
+const importLabels = {ready:"可导入",existing:"已存在",done:"已导入",skipped:"已跳过",failed:"失败"};
+
+function updateImportFormat() {
+  const format = $("import-format").value, ios = format === "ios";
+  $("import-hint").textContent = ios ? "每行粘贴一个完整的 iOS 导出 JSON 对象。" :
+    `每行 ${format} 列，用英文逗号分隔。首列填含国家码的号码，其余列保留原始导出值。`;
+  $("import-file").accept = ios ? ".jsonl,.ndjson,.txt,text/plain,application/x-ndjson" : ".csv,.txt,text/csv,text/plain";
+}
+
+function renderImport() {
+  const busy = Boolean(importPending);
+  const review = Boolean(importPreview), done = Boolean(importResult);
+  $("import-editor").hidden = review || done;
+  for (const field of $("import-editor").querySelectorAll("input,textarea,select")) field.disabled = busy || review || done;
+  $("import-rows").hidden = !review && !done;
+  for (const select of $("import-rows").querySelectorAll("select")) select.disabled = busy || Boolean(importConfirmation);
+  $("import-back").hidden = !review || done;
+  $("import-back").disabled = busy || Boolean(importConfirmation);
+  $("import-submit").textContent = busy ? "正在处理…" : done ? "完成" : review ? "确认导入" : "检查导入数据";
+  $("import-submit").disabled = busy || !done && (!peer || connecting ||
+    review && !importPreview.rows.some(row => row.state === "ready" || row.state === "existing"));
+}
+
+function renderImportRows(rows, review) {
+  const addChoice = (row, key, label, entries) => {
+    const field = el("label", label);
+    const select = el("select");
+    select.dataset.choice = key;
+    select.required = true;
+    select.add(new Option("请选择",""));
+    for (const [value,text] of entries) select.add(new Option(text,value));
+    field.append(select);
+    row.append(field);
+  };
+  $("import-rows").replaceChildren(...rows.map(row => {
+    const item = el("div",null,"import-row");
+    item.append(el("strong",`第 ${row.line} 行 · ${row.number} · ${importLabels[row.state] ?? row.state}`));
+    if (row.note && row.note !== importLabels[row.state]) item.append(el("p",row.note,"muted"));
+    if (review && row.state === "existing") addChoice(item,String(row.line),"处理已有账号",[
+      ["skip","跳过并保留原资料"],["overwrite","覆盖主设备登录资料"]
+    ]);
+    if (review && row.variants?.length) addChoice(item,`select:${row.line}`,"选择同号材料",
+      row.variants.map(variant => [String(variant.line),`第 ${variant.line} 行 · 指纹 ${variant.fingerprint}`]));
+    return item;
+  }));
+}
+
+function resetImport() {
+  importPreview = importResult = importPending = importConfirmation = undefined;
+  $("import-form").reset();
+  $("import-rows").replaceChildren();
+  feedback("import");
+  updateImportFormat();
+  renderImport();
+}
+
+$("import-open").onclick = () => {
+  updateImportFormat();
+  renderImport();
+  $("import-dialog").showModal();
+};
+$("import-format").onchange = updateImportFormat;
+$("import-back").onclick = () => {
+  importPreview = undefined;
+  $("import-rows").replaceChildren();
+  feedback("import");
+  renderImport();
+  $("import-content").focus();
+};
+$("import-dialog").addEventListener("close",() => {
+  $("import-content").value = $("import-file").value = "";
+});
+$("import-file").onchange = async event => {
+  const input = event.target, file = input.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 100000) throw new Error("文件过大，请拆成较小的批次。");
+    const content = await file.text();
+    if (input.files[0] === file) {
+      $("import-content").value = content;
+      feedback("import");
+    }
+  } catch (error) {
+    if (input.files[0] === file) feedback("import","",errorText(error));
+  } finally {
+    if (input.files[0] === file) input.value = "";
+  }
+};
+$("import-form").onsubmit = async event => {
+  event.preventDefault();
+  if (importResult) {
+    $("import-dialog").close();
+    return resetImport();
+  }
+  const client = peer;
+  if (!client || connecting || importPending) return;
+  const format = $("import-format").value, content = $("import-content").value;
+  const preview = importPreview;
+  const choices = importConfirmation ?? Object.fromEntries(
+    [...$("import-rows").querySelectorAll("select")].map(select => [select.dataset.choice,select.value])
+  );
+  if (!preview && !content.trim()) return feedback("import","","请输入账号数据。");
+  if (preview) importConfirmation = choices;
+  const attempt = importPending = {};
+  feedback("import");
+  renderImport();
+  try {
+    const input = preview ? {token:preview.token,choices} : {
+      content,kind:$("import-kind").value,
+      ...(format === "ios" ? {platform:"ios"} : {platform:"android",segments:Number(format)})
+    };
+    const {value} = await client.request(preview ? "lab.imports.confirm" : "lab.imports.preview",{input},uuid(),120000);
+    if (attempt !== importPending) return;
+    if (preview) {
+      importResult = value;
+      importPreview = importConfirmation = undefined;
+      $("import-content").value = $("import-file").value = "";
+      renderImportRows(value.rows,false);
+      const count = state => value.rows.filter(row => row.state === state).length;
+      const summary = `已导入 ${count("done")}，已跳过 ${count("skipped")}，失败 ${count("failed")}。`;
+      feedback("import",summary);
+      if (count("done") && client === peer) {
+        try { await loadAccounts(client); }
+        catch {
+          if (attempt === importPending) feedback("import",summary,"账号列表刷新失败，可手动刷新。");
+        }
+      }
+    } else {
+      importPreview = value;
+      renderImportRows(value.rows,true);
+      const existing = value.rows.some(row => row.state === "existing");
+      const ready = value.rows.some(row => row.state === "ready");
+      feedback("import",existing ? "覆盖前请先下线已有账号。" : ready ? "" : "当前批次没有可导入的账号。");
+    }
+  } catch (error) {
+    if (attempt !== importPending) return;
+    if (error.code) importConfirmation = undefined;
+    feedback("import","",importConfirmation ? "导入结果尚未确认。恢复连接后请用同一批次再次确认。" :
+      (error.details?.detail || errorText(error)));
+  } finally {
+    if (attempt === importPending) {
+      importPending = undefined;
+      renderImport();
+      if ($("import-dialog").open && importResult) $("import-submit").focus();
     }
   }
 };
